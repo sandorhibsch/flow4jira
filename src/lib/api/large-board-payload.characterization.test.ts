@@ -1,6 +1,7 @@
 import { processJiraIssue } from "@/lib/flow/processor";
 import { createLargeJiraBoardFixture } from "@/lib/testutils/create-large-jira-board";
 import { TEST_WORKFLOW } from "@/lib/testutils/create-mocks";
+import { toProcessedFlowIssueDto } from "./processed-flow-issue.dto";
 
 function jsonBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), "utf8");
@@ -28,6 +29,9 @@ describe("large board payload characterization", () => {
         data: { issues: rawIssues },
       });
       const processedSaveBytes = jsonBytes({ processedIssues });
+      const compactTransportBytes = jsonBytes({
+        issues: processedIssues.map(toProcessedFlowIssueDto),
+      });
 
       expect(processedIssues).toHaveLength(issueCount);
       expect(new Set(processedIssues.map(({ key }) => key)).size).toBe(
@@ -36,6 +40,8 @@ describe("large board payload characterization", () => {
       expect(rawResponseBytes).toBeGreaterThan(processedSaveBytes * 2);
       expect(rawResponseBytes / issueCount).toBeGreaterThan(5_000);
       expect(processedSaveBytes / issueCount).toBeLessThan(1_500);
+      expect(compactTransportBytes).toBeLessThan(processedSaveBytes);
+      expect(compactTransportBytes / issueCount).toBeLessThan(850);
     },
   );
 });

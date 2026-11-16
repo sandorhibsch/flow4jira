@@ -206,11 +206,11 @@ Synthetic baseline recorded on 2026-11-16. Each issue contains 12 changelog
 histories with status, assignee, and description changes. These measurements are
 deterministic JSON byte counts, not compressed transfer sizes:
 
-| Issues | Raw `/api/flow/board` response | Current processed save body | Raw/processed ratio |
-| -----: | -----------------------------: | --------------------------: | ------------------: |
-|    100 |       902,634 bytes (0.86 MiB) |    128,897 bytes (0.12 MiB) |                7.0x |
-|  1,000 |     9,041,650 bytes (8.62 MiB) |  1,291,700 bytes (1.23 MiB) |                7.0x |
-|  2,000 |   18,100,976 bytes (17.26 MiB) |  2,586,700 bytes (2.47 MiB) |                7.0x |
+| Issues | Raw `/api/flow/board` response | Current processed save body |           Compact DTO body |
+| -----: | -----------------------------: | --------------------------: | -------------------------: |
+|    100 |       902,634 bytes (0.86 MiB) |    128,897 bytes (0.12 MiB) |    77,888 bytes (0.07 MiB) |
+|  1,000 |     9,041,650 bytes (8.62 MiB) |  1,291,700 bytes (1.23 MiB) |   781,691 bytes (0.75 MiB) |
+|  2,000 |   18,100,976 bytes (17.26 MiB) |  2,586,700 bytes (2.47 MiB) | 1,566,691 bytes (1.49 MiB) |
 
 The processed 1,000-issue save already exceeds Nginx's default 1 MiB incoming
 body limit. This supports removing the browser-to-server save from server mode,
@@ -218,6 +218,11 @@ not only shrinking the raw Jira response. The observed real Jira Cloud refresh
 duration for 1,000+ issues is approximately 100-150 seconds; end-to-end duration
 remains an acceptance measurement because synthetic unit timing is not
 representative.
+
+The Slice 1 DTO reduces this fixture to roughly 780 bytes per issue by replacing
+repeated workflow stage objects with stage keys. A single 2,000-issue DTO body
+would still exceed 1 MiB, confirming that local mode needs bounded batches and
+server mode should not upload the completed result from the browser.
 
 1. Record the current response sizes and durations for representative 100,
    1,000, and 2,000 issue refreshes.
