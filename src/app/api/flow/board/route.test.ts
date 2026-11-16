@@ -3,7 +3,8 @@
 import { GET, POST } from './route';
 import { handleFlowRequest } from '@/lib/api/flow-handler';
 import { createMockRequest, mockJiraIssue } from '@/lib/testutils/create-mocks';
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
+import { createLargeJiraBoardFixture } from '@/lib/testutils/create-large-jira-board';
 
 // Mock the dependencies
 jest.mock('@/lib/jira/client');
@@ -222,6 +223,30 @@ describe('Board Flow API Route', () => {
         'Board 123, last 30 days',
         MOCK_CONFIG
       );
+    });
+
+    it('returns the complete raw large-board result in one response', async () => {
+      const issues = createLargeJiraBoardFixture(1_000);
+      mockHandleFlowRequest.mockResolvedValue({
+        success: true,
+        data: { issues },
+        metadata: { timestamp: '2026-11-16T12:00:00.000Z' },
+        status: 200
+      });
+
+      const response = await POST(
+        createPostRequest({
+          boardId: '123',
+          periodDays: '30',
+          config: MOCK_CONFIG
+        })
+      );
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(body.data.issues).toHaveLength(1_000);
+      expect(body.data.issues[999].key).toBe('LOAD-1000');
+      expect(body.data.issues[0].changelog.histories).toHaveLength(12);
     });
 
     it('should default periodDays to 1 if not provided', async () => {
