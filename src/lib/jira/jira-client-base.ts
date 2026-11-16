@@ -73,10 +73,16 @@ export abstract class JiraClientBase {
     };
   }
 
-  protected async makeRequest<T>(url: URL, params?: Record<string, string>): Promise<T> {
+  protected async makeRequest<T>(
+    url: URL,
+    params?: Record<string, string>,
+    signal?: AbortSignal
+  ): Promise<T> {
     const requestUrl = this.buildRequestUrl(url, params);
 
+    signal?.throwIfAborted();
     await globalThrottler.throttle();
+    signal?.throwIfAborted();
     let lastError: JiraApiError | null = null;
 
     for (let attempt = 0; attempt <= RETRY_CONFIG.maxRetries; attempt++) {
@@ -87,7 +93,7 @@ export abstract class JiraClientBase {
           attempt: attempt > 0 ? attempt : undefined
         });
 
-        const response = await this.fetchRequestFromJira<T>(requestUrl);
+        const response = await this.fetchRequestFromJira(requestUrl, signal);
 
         if (response.ok) {
           return response.json();
@@ -153,9 +159,10 @@ export abstract class JiraClientBase {
     return requestUrl;
   }
 
-  private async fetchRequestFromJira<T>(requestUrl: URL) {
+  private async fetchRequestFromJira(requestUrl: URL, signal?: AbortSignal) {
     return await fetch(requestUrl.toString(), {
       method: 'GET',
+      ...(signal ? { signal } : {}),
       headers: {
         ...this.getAuthHeaders(),
         'Accept': 'application/json',
