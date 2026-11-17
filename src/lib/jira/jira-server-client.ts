@@ -7,9 +7,7 @@ import type {
   JiraIssuePage,
   JiraPageCursor
 } from './board-issue-page-source';
-
-const BOARD_PAGE_SIZE = 100;
-const BOARD_ISSUE_FIELDS = 'summary,issuetype,status,created,resolutiondate';
+import { buildBoardJql, BOARD_QUERY_POLICY } from './jira-board-query-policy';
 
 interface JiraServerIssuePageResponse {
   startAt: number;
@@ -63,14 +61,14 @@ export class JiraServerClient extends JiraClientBase implements BoardIssuePageSo
     signal: AbortSignal
   ): Promise<JiraIssuePage> {
     const startAt = this.resolveServerOffset(cursor);
-    const jql = `type in standardIssueTypes() and type not in (Epic) and updated>=-${query.periodDays}d`;
+    const jql = buildBoardJql(query.periodDays);
     const response = await this.makeRequest<JiraServerIssuePageResponse>(
       new URL(this.buildBoardUrl(query.boardId)),
       {
         jql,
-        maxResults: BOARD_PAGE_SIZE.toString(),
-        fields: BOARD_ISSUE_FIELDS,
-        expand: 'changelog',
+        maxResults: BOARD_QUERY_POLICY.pageSize.toString(),
+        fields: BOARD_QUERY_POLICY.fields.join(','),
+        expand: BOARD_QUERY_POLICY.expand.join(','),
         startAt: startAt.toString()
       },
       signal
@@ -122,7 +120,7 @@ export class JiraServerClient extends JiraClientBase implements BoardIssuePageSo
 
   async getIssuesForBoard(boardId: string, periodDays: string, maxResults: number = 50, fields: string, expand: string):
     Promise<JiraSearchResponse> {
-    const jql = `type in standardIssueTypes() and type not in (Epic) and updated>=-${periodDays}d`;
+    const jql = buildBoardJql(periodDays);
 
     const params = {
       jql,
