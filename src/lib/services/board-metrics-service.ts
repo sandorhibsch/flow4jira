@@ -1,7 +1,6 @@
-import type { processJiraIssue } from '@/lib/flow/processor';
 import type { BoardConfig, RepositoryResult } from '@/lib/repositories/board-config.types';
 import type {
-  JiraIssueSource,
+  BoardMetricsIssueLoader,
   BoardMetricsOperations,
   RefreshBoardMetricsResult
 } from './board-metrics.contracts';
@@ -10,8 +9,7 @@ import type { IBoardConfigRepository } from '../repositories/board-config.reposi
 export class BoardMetricsService implements BoardMetricsOperations {
   constructor(
     private readonly repository: Pick<IBoardConfigRepository, 'findByBoardId' | 'save'>,
-    private readonly issues: JiraIssueSource,
-    private readonly processIssue: typeof processJiraIssue
+    private readonly loadIssues: BoardMetricsIssueLoader
   ) { }
 
   async load(boardId: string): Promise<RepositoryResult<BoardConfig | null>> {
@@ -23,7 +21,7 @@ export class BoardMetricsService implements BoardMetricsOperations {
     }
   }
 
-  async refresh(board: BoardConfig, periodDays: number): Promise<RefreshBoardMetricsResult> {
+  async refresh(board: BoardConfig, periodDays: number, signal?: AbortSignal): Promise<RefreshBoardMetricsResult> {
     if (
       !board.metadata.boardId ||
       !Number.isInteger(periodDays) ||
@@ -37,22 +35,19 @@ export class BoardMetricsService implements BoardMetricsOperations {
       };
     }
 
-    let fetched;
+    const cancelled = { success: false, kind: 'cancelled', error: 'Board refresh cancelled' } as const;
+    if (signal?.aborted) return cancelled;
+    let issueLoadResult;
     try {
-      fetched = await this.issues.fetchIssues({ boardId: board.metadata.boardId, periodDays });
+      issueLoadResult = await this.loadIssues({
+        boardId: board.metadata.boardId, periodDays, workflow: board.workflow
+      }, signal);
     } catch {
+      if (signal?.aborted) return cancelled;
       return { success: false, kind: 'fetch', error: 'Failed to fetch flow metrics' };
     }
-    if (!fetched.success) return { ...fetched, kind: 'fetch' };
-
-    let processedIssues;
-    try {
-      processedIssues = fetched.data.map((issue) =>
-        this.processIssue(board.workflow, issue, issue.changelog)
-      );
-    } catch {
-      return { success: false, kind: 'processing', error: 'Failed to process Jira issues' };
-    }
+    if (signal?.aborted) return cancelled;
+    if (!issueLoadResult.success) return issueLoadResult;
 
     try {
       const saved = await this.repository.save({
@@ -61,7 +56,7 @@ export class BoardMetricsService implements BoardMetricsOperations {
         boardType: board.metadata.boardType,
         periodDays,
         workflow: board.workflow,
-        processedIssues
+        processedIssues: issueLoadResult.data
       });
       return saved.success ? saved : { ...saved, kind: 'persistence' };
     } catch {

@@ -5,6 +5,7 @@ import type {
 } from '@/lib/repositories/board-config.types';
 import type { JiraIssueSource } from './board-metrics.contracts';
 import { BoardMetricsService } from './board-metrics-service';
+import { legacyBoardIssues } from '@/lib/api/jira-board-issue-provider';
 import {
   createBoardConfig,
   createMockProcessedIssue,
@@ -59,10 +60,10 @@ describe('BoardMetricsService', () => {
     repository = new MemoryRepository();
     source = new IssueSourceFake();
     calls = [];
-    service = new BoardMetricsService(repository, source, (...args) => {
+    service = new BoardMetricsService(repository, legacyBoardIssues(source, (...args) => {
       calls.push(args);
       return processed;
-    });
+    }));
   });
 
   it('loads the board identified by the caller', async () => {
@@ -181,11 +182,11 @@ describe('BoardMetricsService', () => {
   it('does not persist partial processing results', async () => {
     const invalidIssue = { ...mockJiraIssue, key: 'DEL-2' };
     source.result = { success: true, data: [mockJiraIssue, invalidIssue] };
-    service = new BoardMetricsService(repository, source, (...args) => {
+    service = new BoardMetricsService(repository, legacyBoardIssues(source, (...args) => {
       calls.push(args);
       if (args[1] === invalidIssue) throw new Error('bad history');
       return processed;
-    });
+    }));
     expect(await service.refresh(createBoardConfig(), 30)).toMatchObject({
       success: false,
       kind: 'processing'

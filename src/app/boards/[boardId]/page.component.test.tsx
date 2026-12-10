@@ -122,7 +122,7 @@ describe('BoardMetricsPage', () => {
     await user.clear(period);
     await user.type(period, '60');
     await user.click(screen.getByRole('button', { name: 'Load issues' }));
-    expect(operations.refresh).toHaveBeenCalledWith(board, 60);
+    expect(operations.refresh).toHaveBeenCalledWith(board, 60, expect.any(AbortSignal));
   });
 
   it('displays results returned by refresh', async () => {

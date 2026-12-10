@@ -12,7 +12,7 @@ interface MetricsState {
 export function useBoardMetrics(boardId: string) {
   const service = useMemo(getBoardMetricsService, []);
   const boardSession = useRef(0);
-  const refreshing = useRef(false);
+  const activeRefresh = useRef<AbortController | null>(null);
   const [state, setState] = useState<MetricsState>({
     boardId,
     board: null,
@@ -21,7 +21,6 @@ export function useBoardMetrics(boardId: string) {
   });
   useEffect(() => {
     const session = ++boardSession.current;
-    refreshing.current = false;
     setState({ boardId, board: null, pending: 'load', error: null });
     void service.load(boardId).then((result) => {
       // Ignore results from a board the user has left.
@@ -35,18 +34,21 @@ export function useBoardMetrics(boardId: string) {
     });
     return () => {
       boardSession.current = session + 1;
+      activeRefresh.current?.abort();
+      activeRefresh.current = null;
     };
   }, [boardId, service]);
 
   const refresh = useCallback(
     async (periodDays: number) => {
-      if (!state.board || state.boardId !== boardId || refreshing.current) return;
+      if (!state.board || state.boardId !== boardId || activeRefresh.current) return;
       const session = boardSession.current;
-      refreshing.current = true;
+      const controller = new AbortController();
+      activeRefresh.current = controller;
       setState((previous) => ({ ...previous, pending: 'refresh', error: null }));
-      const result = await service.refresh(state.board, periodDays);
+      const result = await service.refresh(state.board, periodDays, controller.signal);
       if (boardSession.current !== session) return;
-      refreshing.current = false;
+      activeRefresh.current = null;
       setState((previous) => ({
         ...previous,
         pending: null,

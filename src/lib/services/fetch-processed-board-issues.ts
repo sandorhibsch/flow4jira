@@ -34,7 +34,13 @@ export interface ProcessedIssueBatch {
 export type FetchProcessedBoardIssuesResult =
   | {
       success: true;
-      data: { pageCount: number; issueCount: number; rawBytes: number };
+      data: {
+        pageCount: number;
+        issueCount: number;
+        rawBytes: number;
+        nextCursor?: JiraPageCursor;
+        reportedTotal?: number;
+      };
     }
   | { success: false; kind: "configuration"; error: string }
   | {
@@ -83,26 +89,48 @@ export class FetchProcessedBoardIssues {
     private readonly now: () => number = Date.now,
   ) {}
 
-  async execute(
+  execute(
     command: FetchProcessedBoardIssuesCommand,
     emitBatch: BatchSink,
+  ): Promise<FetchProcessedBoardIssuesResult> {
+    return this.run(command, emitBatch);
+  }
+
+  executePage(
+    command: FetchProcessedBoardIssuesCommand,
+    cursor: JiraPageCursor | undefined,
+    emitBatch: BatchSink,
+  ): Promise<FetchProcessedBoardIssuesResult> {
+    return this.run(command, emitBatch, { cursor });
+  }
+
+  private async run(
+    command: FetchProcessedBoardIssuesCommand,
+    emitBatch: BatchSink,
+    singlePage?: { cursor: JiraPageCursor | undefined },
   ): Promise<FetchProcessedBoardIssuesResult> {
     const configurationError = validateCommand(command);
     if (configurationError) return configurationError;
 
     const { budget, query, signal, workflow } = command;
+    const refreshStopReason = () => {
+      if (signal.aborted) return CANCELLED;
+      if (this.now() >= budget.deadline.getTime()) {
+        return budgetFailure("deadline");
+      }
+      return undefined;
+    };
     const issueKeys = new Set<string>();
     const cursors = new Set<string>();
-    let cursor: JiraPageCursor | undefined;
+    let cursor = singlePage?.cursor;
+    if (cursor) cursors.add(serializeCursor(cursor));
     let pageCount = 0;
     let issueCount = 0;
     let rawBytes = 0;
 
     while (true) {
-      if (signal.aborted) return CANCELLED;
-      if (this.now() >= budget.deadline.getTime()) {
-        return budgetFailure("deadline");
-      }
+      const stoppedBeforeFetch = refreshStopReason();
+      if (stoppedBeforeFetch) return stoppedBeforeFetch;
       if (pageCount >= budget.maxPages) return budgetFailure("pages");
 
       let page;
@@ -131,10 +159,8 @@ export class FetchProcessedBoardIssues {
       }
 
       pageCount += 1;
-      if (signal.aborted) return CANCELLED;
-      if (this.now() >= budget.deadline.getTime()) {
-        return budgetFailure("deadline");
-      }
+      const stoppedAfterFetch = refreshStopReason();
+      if (stoppedAfterFetch) return stoppedAfterFetch;
 
       const pageBytes =
         page.estimatedBytes ??
@@ -166,10 +192,8 @@ export class FetchProcessedBoardIssues {
 
       const processedIssues: ProcessedFlowIssue[] = [];
       for (const issue of page.issues) {
-        if (signal.aborted) return CANCELLED;
-        if (this.now() >= budget.deadline.getTime()) {
-          return budgetFailure("deadline");
-        }
+        const stoppedBeforeIssue = refreshStopReason();
+        if (stoppedBeforeIssue) return stoppedBeforeIssue;
         try {
           processedIssues.push(
             this.processIssue(workflow, issue, issue.changelog),
@@ -183,10 +207,8 @@ export class FetchProcessedBoardIssues {
         }
       }
 
-      if (signal.aborted) return CANCELLED;
-      if (this.now() >= budget.deadline.getTime()) {
-        return budgetFailure("deadline");
-      }
+      const stoppedBeforeEmit = refreshStopReason();
+      if (stoppedBeforeEmit) return stoppedBeforeEmit;
 
       const nextIssueCount = issueCount + processedIssues.length;
       if (processedIssues.length > 0) {
@@ -212,19 +234,25 @@ export class FetchProcessedBoardIssues {
         }
       }
 
-      if (signal.aborted) return CANCELLED;
-      if (this.now() >= budget.deadline.getTime()) {
-        return budgetFailure("deadline");
-      }
+      const stoppedAfterEmit = refreshStopReason();
+      if (stoppedAfterEmit) return stoppedAfterEmit;
 
       issueCount = nextIssueCount;
       rawBytes += pageBytes;
       for (const key of pageIssueKeys) issueKeys.add(key);
 
-      if (!page.nextCursor) {
+      if (singlePage || !page.nextCursor) {
         return {
           success: true,
-          data: { pageCount, issueCount, rawBytes },
+          data: {
+            pageCount,
+            issueCount,
+            rawBytes,
+            ...(singlePage && {
+              nextCursor: page.nextCursor,
+              reportedTotal: page.reportedTotal,
+            }),
+          },
         };
       }
       cursor = page.nextCursor;

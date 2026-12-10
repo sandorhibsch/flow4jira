@@ -1,5 +1,6 @@
 import type { JiraConfig, JiraIssue } from '@/lib/jira/jira-types';
-import type { JiraIssueSource } from '@/lib/services/board-metrics.contracts';
+import type { processJiraIssue } from '@/lib/flow/processor';
+import type { BoardMetricsIssueLoader, JiraIssueSource } from '@/lib/services/board-metrics.contracts';
 import type { RepositoryResult } from '@/lib/repositories/board-config.types';
 
 export class JiraBoardIssueProvider implements JiraIssueSource {
@@ -27,4 +28,23 @@ export class JiraBoardIssueProvider implements JiraIssueSource {
     }
     return { success: false, error: result.error ?? 'Failed to fetch issues' };
   }
+}
+
+/** Bridges the legacy server-persistence request until server-owned refreshes land. */
+export function legacyBoardIssues(
+  source: JiraIssueSource,
+  processIssue: typeof processJiraIssue
+): BoardMetricsIssueLoader {
+  return async ({ boardId, periodDays, workflow }) => {
+    const fetched = await source.fetchIssues({ boardId, periodDays });
+    if (!fetched.success) return { ...fetched, kind: 'fetch' };
+    try {
+      return {
+        success: true,
+        data: fetched.data.map((issue) => processIssue(workflow, issue, issue.changelog))
+      };
+    } catch {
+      return { success: false, kind: 'processing', error: 'Failed to process Jira issues' };
+    }
+  };
 }
