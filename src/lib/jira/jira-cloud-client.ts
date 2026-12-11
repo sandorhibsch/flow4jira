@@ -1,5 +1,5 @@
 import { JiraClientBase } from './jira-client-base';
-import type { JiraConfig, JiraSearchResponse, JiraIssue, JiraStatusResponse, JiraBoardConfigResponse } from './jira-types';
+import type { JiraConfig, JiraIssue, JiraStatusResponse, JiraBoardConfigResponse } from './jira-types';
 import { logger } from '../logger';
 import type {
   BoardIssuePageSource,
@@ -41,10 +41,6 @@ export class JiraCloudClient extends JiraClientBase implements BoardIssuePageSou
     return `${this.config.baseUrl}/rest/api/3/search/jql`;
   }
 
-  protected buildBoardUrl(boardId: string): string {
-    return `${this.config.baseUrl}/rest/agile/1.0/board/${boardId}/issue`;
-  }
-
   private buildEnhancedBoardUrl(boardId: string): string {
     return `${this.config.baseUrl}/rest/software/1.0/board/${boardId}/issue`;
   }
@@ -66,10 +62,17 @@ export class JiraCloudClient extends JiraClientBase implements BoardIssuePageSou
     cursor: JiraPageCursor | undefined,
     signal: AbortSignal
   ): Promise<JiraIssuePage> {
+    return this.fetchIssuePage(this.buildEnhancedBoardUrl(query.boardId), buildBoardJql(query.periodDays), cursor, signal);
+  }
+
+  async searchIssuePage(jql: string, cursor: JiraPageCursor | undefined, signal: AbortSignal): Promise<JiraIssuePage> {
+    return this.fetchIssuePage(this.buildSearchUrl(), jql, cursor, signal);
+  }
+
+  private async fetchIssuePage(url: string, jql: string, cursor: JiraPageCursor | undefined, signal: AbortSignal): Promise<JiraIssuePage> {
     const currentToken = this.resolveCloudToken(cursor);
-    const jql = buildBoardJql(query.periodDays);
     const response = await this.makeRequest<JiraCloudIssuePageResponse>(
-      new URL(this.buildEnhancedBoardUrl(query.boardId)),
+      new URL(url),
       {
         jql,
         maxResults: BOARD_QUERY_POLICY.pageSize.toString(),
@@ -102,32 +105,6 @@ export class JiraCloudClient extends JiraClientBase implements BoardIssuePageSou
       throw new Error('Jira Cloud requires a cloud-token cursor');
     }
     return cursor.nextPageToken;
-  }
-
-  async searchIssues(jql: string, maxResults: number = 50, fields: string, expand: string): Promise<JiraSearchResponse> {
-    const params = {
-      jql,
-      maxResults: maxResults.toString(),
-      fields,
-      expand
-    };
-
-    const url = new URL(this.buildSearchUrl());
-    return this.getAllPagesForQuery(url, params, maxResults);
-  }
-
-  async getIssuesForBoard(boardId: string, periodDays: string, maxResults: number = 50, fields: string, expand: string): Promise<JiraSearchResponse> {
-    const jql = buildBoardJql(periodDays);
-
-    const params = {
-      jql,
-      maxResults: maxResults.toString(),
-      fields,
-      expand
-    };
-
-    const url = new URL(this.buildBoardUrl(boardId));
-    return this.getAllPagesForQuery(url, params, maxResults);
   }
 
   async getIssueWithChangelog(issueKey: string): Promise<JiraIssue> {

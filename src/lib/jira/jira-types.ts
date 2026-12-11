@@ -51,14 +51,6 @@ export interface JiraIssue {
 
 }
 
-export interface JiraSearchResponse {
-  expand: string;
-  startAt: number;
-  maxResults: number;
-  total: number;
-  issues: JiraIssue[];
-}
-
 export interface JiraHistoryItem {
   field: string;
   fieldtype: string;

@@ -1,33 +1,21 @@
-import { JiraClientFactory } from "./jira-client-factory";
-import { RequestThrottler } from "./jira-request-throttler";
-import type { JiraSearchResponse, JiraConfig } from "./jira-types";
-import { createMockSearchResponse } from "../testutils/create-mocks";
-import { JiraApiError, JiraClientBase } from "./jira-client-base";
+import type { JiraConfig } from "./jira-types";
+import { JiraClientBase } from "./jira-client-base";
 
 //Mock fetch globally
 const originalFetch = global.fetch;
 global.fetch = jest.fn();
 
 const mockFetch = global.fetch as jest.MockedFunction<typeof fetch>;
-const mockThrottler = new RequestThrottler();
-const mockThrottle = mockThrottler.throttle as jest.MockedFunction<typeof mockThrottler.throttle>
 class TestJiraClientBase extends JiraClientBase {
-  public async testGetAllPagesForQuery(...args: Parameters<JiraClientBase['getAllPagesForQuery']>) {
-    return this.getAllPagesForQuery(...args);
-  }
-
   public async testMakeRequest(...args: Parameters<JiraClientBase['makeRequest']>) {
     return this.makeRequest(...args);
   }
 
   protected getAuthHeaders() { return {}; }
-  protected buildSearchUrl() { return ''; }
-  protected buildBoardUrl() { return ''; }
   protected buildIssueUrl() { return ''; }
   protected buildBoardConfigUrl() { return ''; }
   protected buildStatusUrl() { return ''; }
-  searchIssues = jest.fn();
-  getIssuesForBoard = jest.fn();
+  searchIssuePage = jest.fn();
   getIssueWithChangelog = jest.fn();
   getBoardConfiguration = jest.fn();
   getStatus = jest.fn();
@@ -57,45 +45,6 @@ afterAll(() => {
   global.fetch = originalFetch;
 });
 
-describe('Jira base client - issue pagination', () => {
-
-  it('should not paginate when no need to', async () => {
-    const url = new URL('https://www.example.com');
-    const firstPageResponse: JiraSearchResponse = createMockSearchResponse(0, 2, 2, ['TEST-1', 'TEST-2']);
-
-    mockFetch
-      .mockResolvedValueOnce({ ok: true, json: async () => firstPageResponse } as Response);
-
-    const result = await client.testGetAllPagesForQuery(url, {}, 2);
-
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-    const keys = result.issues.map(i => i.key);
-    expect(keys).toEqual(['TEST-1', 'TEST-2']);
-  });
-
-  it('should handle issue pagination without duplicates', async () => {
-    const firstPageResponse: JiraSearchResponse = createMockSearchResponse(0, 2, 3, ['TEST-1', 'TEST-2']);
-    const secondPageResponse: JiraSearchResponse = createMockSearchResponse(2, 2, 3, ['TEST-3']);
-
-    mockFetch
-      .mockResolvedValueOnce({ ok: true, json: async () => firstPageResponse } as Response)
-      .mockResolvedValueOnce({ ok: true, json: async () => secondPageResponse } as Response)
-
-    const url = new URL('https://www.example.com');
-    const result = await client.testGetAllPagesForQuery(url, {}, 2);
-
-    expect(mockFetch).toHaveBeenCalledTimes(2);
-
-    const secondCallUrl = mockFetch.mock.calls[1]?.[0] as string;
-    expect(secondCallUrl).toContain('startAt=2');
-    expect((secondCallUrl.match(/startAt=/g) || []).length).toBe(1);
-
-    expect(result.issues).toHaveLength(3);
-    const keys = result.issues.map(i => i.key);
-    expect(keys).toEqual(['TEST-1', 'TEST-2', 'TEST-3']);
-  });
-});
-
 describe('Jira base client - API error handling', () => {
   it('should retry with delay if rate limiting occurs', async () => {
     const url = new URL('https://www.example.com');
@@ -109,24 +58,23 @@ describe('Jira base client - API error handling', () => {
       json: async () => ({})
     } as Response;
 
-    const firstPageResponse: JiraSearchResponse = createMockSearchResponse(0, 2, 3, ['TEST-1', 'TEST-2']);
+    const body = { message: 'request succeeded after retry' };
     const successResponse = {
       ok: true,
       status: 200,
       statusText: 'OK',
       headers: { get: (name: string) => null },
-      json: async () => (firstPageResponse)
+      json: async () => body
     } as Response;
     mockFetch
       .mockResolvedValueOnce(errorResponse429)
       .mockResolvedValueOnce(errorResponse429)
       .mockResolvedValueOnce(successResponse);
 
-    const result = await client.testMakeRequest(url) as JiraSearchResponse;
+    const result = await client.testMakeRequest(url);
 
     expect(mockFetch).toHaveBeenCalledTimes(3);
-    const keys = result.issues.map(i => i.key);
-    expect(keys).toEqual(['TEST-1', 'TEST-2']);
+    expect(result).toEqual(body);
   });
 
   it('should throw error if rate limiting still occurs after 3 retries', async () => {

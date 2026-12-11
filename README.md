@@ -72,6 +72,13 @@ pnpm db:migrate
 pnpm dev
 ```
 
+## Jira issue search API
+
+`GET /api/flow/issues` uses the configured server-side Jira credentials and
+returns one page of raw issues for the optional `jql` query parameter. If
+`data.nextCursor` is present, repeat the same query with its `startAt` value
+for Jira Server/Data Center or its `nextPageToken` value for Jira Cloud.
+
 ## Run with Docker
 
 Docker Compose starts Flow4Jira and PostgreSQL for an internal, persistent deployment.

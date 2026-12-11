@@ -4,6 +4,6 @@ export const BOARD_QUERY_POLICY = {
   expand: ["changelog"],
 } as const;
 
-export function buildBoardJql(periodDays: number | string): string {
+export function buildBoardJql(periodDays: number): string {
   return `type in standardIssueTypes() and type not in (Epic) and updated>=-${periodDays}d`;
 }

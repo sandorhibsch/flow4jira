@@ -1,14 +1,6 @@
-import type { JiraIssue } from '@/lib/jira/jira-types';
 import type { ProcessedFlowIssue } from '@/lib/flow/flow-types';
 import type { WorkflowDefinition } from '@/lib/jira/workflow-config';
 import type { BoardConfig, RepositoryResult } from '@/lib/repositories/board-config.types';
-
-export interface JiraIssueSource {
-  fetchIssues(query: {
-    boardId: string;
-    periodDays: number;
-  }): Promise<RepositoryResult<JiraIssue[]>>;
-}
 
 type IssueLoadFailure = {
   success: false;

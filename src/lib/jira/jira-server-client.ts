@@ -1,5 +1,5 @@
 import { JiraClientBase } from './jira-client-base';
-import type { JiraConfig, JiraSearchResponse, JiraIssue, JiraStatusResponse, JiraBoardConfigResponse } from './jira-types';
+import type { JiraConfig, JiraIssue, JiraStatusResponse, JiraBoardConfigResponse } from './jira-types';
 import { logger } from '../logger';
 import type {
   BoardIssuePageSource,
@@ -60,10 +60,17 @@ export class JiraServerClient extends JiraClientBase implements BoardIssuePageSo
     cursor: JiraPageCursor | undefined,
     signal: AbortSignal
   ): Promise<JiraIssuePage> {
+    return this.fetchIssuePage(this.buildBoardUrl(query.boardId), buildBoardJql(query.periodDays), cursor, signal);
+  }
+
+  async searchIssuePage(jql: string, cursor: JiraPageCursor | undefined, signal: AbortSignal): Promise<JiraIssuePage> {
+    return this.fetchIssuePage(this.buildSearchUrl(), jql, cursor, signal);
+  }
+
+  private async fetchIssuePage(url: string, jql: string, cursor: JiraPageCursor | undefined, signal: AbortSignal): Promise<JiraIssuePage> {
     const startAt = this.resolveServerOffset(cursor);
-    const jql = buildBoardJql(query.periodDays);
     const response = await this.makeRequest<JiraServerIssuePageResponse>(
-      new URL(this.buildBoardUrl(query.boardId)),
+      new URL(url),
       {
         jql,
         maxResults: BOARD_QUERY_POLICY.pageSize.toString(),
@@ -104,33 +111,6 @@ export class JiraServerClient extends JiraClientBase implements BoardIssuePageSo
     if (response.issues.length === 0) return false;
     if (response.total !== undefined) return nextStartAt < response.total;
     return response.issues.length >= response.maxResults;
-  }
-
-  async searchIssues(jql: string, maxResults: number = 50, fields: string, expand: string): Promise<JiraSearchResponse> {
-    const params = {
-      jql,
-      maxResults: maxResults.toString(),
-      fields,
-      expand
-    };
-
-    const url = new URL(this.buildSearchUrl());
-    return this.getAllPagesForQuery(url, params, maxResults);
-  }
-
-  async getIssuesForBoard(boardId: string, periodDays: string, maxResults: number = 50, fields: string, expand: string):
-    Promise<JiraSearchResponse> {
-    const jql = buildBoardJql(periodDays);
-
-    const params = {
-      jql,
-      maxResults: maxResults.toString(),
-      fields,
-      expand
-    };
-
-    const url = new URL(this.buildBoardUrl(boardId));
-    return this.getAllPagesForQuery(url, params, maxResults);
   }
 
   async getIssueWithChangelog(issueKey: string): Promise<JiraIssue> {
