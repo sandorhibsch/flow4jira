@@ -28,7 +28,8 @@ const processedFlowIssueDtoSchema = z
     flowHistory: z.array(processedFlowHistoryEntryDtoSchema),
     url: z.string().url().optional(),
     leadTimeDays: z.number().finite().nonnegative(),
-    cycleTimeDays: z.number().finite().nonnegative(),
+    // Preserve the calculated value even when Done predates cycle start.
+    cycleTimeDays: z.number().finite(),
     ageDays: z.number().finite().nonnegative(),
   })
   .strict();

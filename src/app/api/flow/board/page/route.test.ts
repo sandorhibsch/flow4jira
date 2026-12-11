@@ -86,6 +86,53 @@ describe("POST /api/flow/board/page", () => {
     },
   );
 
+  it("returns a continuation page containing a negative cycle time", async () => {
+    const raw = createMockJiraIssue({ key: "FLOW-2" });
+    const histories = [
+      { created: "2026-10-02T08:00:00Z", status: "Done" },
+      { created: "2026-10-04T08:00:00Z", status: "In Progress" },
+    ].map(({ created, status }, index) => ({
+      id: String(index),
+      created,
+      author: { displayName: "Test", emailAddress: "test@example.com" },
+      items: [
+        {
+          field: "status",
+          fieldtype: "jira",
+          fieldId: "status",
+          from: null,
+          fromString: null,
+          to: null,
+          toString: status,
+        },
+      ],
+    }));
+    jest.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({
+        issues: [{ ...raw, changelog: { ...raw.changelog, histories } }],
+        isLast: true,
+      }),
+    );
+
+    const response = await POST(
+      request({
+        ...validBody,
+        config: {
+          instanceType: "cloud",
+          baseUrl: serverConfig.baseUrl,
+          basicAuth: { email: "jira@example.com", apiToken: "test-token" },
+        },
+        cursor: { kind: "cloud-token", nextPageToken: "page-2" },
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      success: true,
+      data: { issues: [{ key: "FLOW-2", cycleTimeDays: -2 }] },
+    });
+  });
+
   it("preserves continuation on an empty Cloud page", async () => {
     jest.spyOn(globalThis, "fetch").mockResolvedValue(
       Response.json({
