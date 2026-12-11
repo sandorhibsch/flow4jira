@@ -25,7 +25,7 @@ export type BoardMetricsIssueLoader = (
 export type RefreshBoardMetricsResult =
   | { success: true; data: BoardConfig }
   | IssueLoadFailure
-  | { success: false; kind: 'persistence'; error: string };
+  | { success: false; kind: 'persistence' | 'budget' | 'not-found'; error: string };
 
 export interface BoardMetricsOperations {
   load(boardId: string): Promise<RepositoryResult<BoardConfig | null>>;
