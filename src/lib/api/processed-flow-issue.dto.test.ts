@@ -64,6 +64,23 @@ describe("ProcessedFlowIssue transport DTO", () => {
     ).toEqual([stage("backlog"), stage("dev"), stage("done")]);
   });
 
+  it("preserves a finite negative cycle time across the transport", () => {
+    const issue = { ...completeIssue(), cycleTimeDays: -2 };
+    const dto = toProcessedFlowIssueDto(issue);
+
+    expect(dto.cycleTimeDays).toBe(-2);
+    expect(fromProcessedFlowIssueDto(dto, TEST_WORKFLOW)).toEqual(issue);
+  });
+
+  it.each([NaN, Infinity, -Infinity])(
+    "rejects a non-finite cycle time of %s",
+    (cycleTimeDays) => {
+      expect(() =>
+        toProcessedFlowIssueDto({ ...completeIssue(), cycleTimeDays }),
+      ).toThrow();
+    },
+  );
+
   it("omits optional completion and URL fields for unfinished issues", () => {
     const dto = toProcessedFlowIssueDto(
       createMockProcessedIssue({ done: undefined, url: undefined }),

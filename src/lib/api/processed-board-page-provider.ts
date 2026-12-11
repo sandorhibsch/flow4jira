@@ -49,19 +49,27 @@ export function createProcessedBoardIssueLoader(
       );
       if (!page.success) return page;
 
-      let decoded: ProcessedFlowIssue[];
-      try {
-        decoded = page.data.issues.map((dto) =>
-          fromProcessedFlowIssueDto(dto, query.workflow),
-        );
-      } catch {
-        return {
-          success: false,
-          kind: "processing",
-          error: "Invalid processed Jira issues",
-        };
-      }
-      for (const issue of decoded) {
+      for (const [index, dto] of page.data.issues.entries()) {
+        let issue: ProcessedFlowIssue;
+        try {
+          issue = fromProcessedFlowIssueDto(dto, query.workflow);
+        } catch (error) {
+          const field =
+            error instanceof z.ZodError
+              ? error.issues[0]?.path.join(".")
+              : undefined;
+          const reason =
+            error instanceof z.ZodError
+              ? field
+                ? `invalid ${field}`
+                : "invalid issue format"
+              : "workflow stage lookup failed";
+          return {
+            success: false,
+            kind: "processing",
+            error: `Invalid processed Jira issues (page ${pageNumber + 1}, issue ${index + 1}): ${reason}`,
+          };
+        }
         if (issueKeys.has(issue.key)) {
           return {
             success: false,

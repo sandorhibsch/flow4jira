@@ -126,11 +126,14 @@ describe('board metrics browser wiring', () => {
     return { board, repository, issue, fetchResponse, service: getBoardMetricsService() };
   }
 
-  it('passes the returned cursor and saves once with all decoded issues', async () => {
+  it('passes the returned cursor and saves once, preserving negative cycle time from a later page', async () => {
     const { board, repository, issue, fetchResponse, service } = localRefresh();
     fetchResponse.mockImplementationOnce(async () => {
       expect(repository.save).not.toHaveBeenCalled();
-      return Response.json({ success: true, data: { issues: [{ ...issue, key: 'FLOW-2' }] } });
+      return Response.json({
+        success: true,
+        data: { issues: [{ ...issue, key: 'FLOW-2', cycleTimeDays: -2 }] }
+      });
     });
 
     expect(await service.refresh(board, 30)).toMatchObject({ success: true });
@@ -142,6 +145,7 @@ describe('board metrics browser wiring', () => {
     expect(savedIssues.map(({ key }: { key: string }) => key)).toEqual(['FLOW-1', 'FLOW-2']);
     expect(savedIssues[0].created).toEqual(new Date(issue.created));
     expect(savedIssues[0].currentStage).toBe(board.workflow.stages[0]);
+    expect(savedIssues[1].cycleTimeDays).toBe(-2);
   });
 
   it('preserves the prior board when a later page fails', async () => {
@@ -174,7 +178,25 @@ describe('board metrics browser wiring', () => {
       success: true, data: { issues: [{ ...issue, currentStageKey: 'unknown' }] }
     }));
 
-    expect(await service.refresh(board, 30)).toMatchObject({ success: false, kind: 'processing' });
+    expect(await service.refresh(board, 30)).toEqual({
+      success: false,
+      kind: 'processing',
+      error: 'Invalid processed Jira issues (page 2, issue 1): workflow stage lookup failed'
+    });
+    expect(repository.save).not.toHaveBeenCalled();
+  });
+
+  it('identifies the failing DTO field on a later page without saving', async () => {
+    const { board, repository, issue, fetchResponse, service } = localRefresh();
+    fetchResponse.mockResolvedValueOnce(Response.json({
+      success: true, data: { issues: [{ ...issue, cycleTimeDays: null }] }
+    }));
+
+    expect(await service.refresh(board, 30)).toEqual({
+      success: false,
+      kind: 'processing',
+      error: 'Invalid processed Jira issues (page 2, issue 1): invalid cycleTimeDays'
+    });
     expect(repository.save).not.toHaveBeenCalled();
   });
 
