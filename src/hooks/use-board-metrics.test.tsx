@@ -113,12 +113,15 @@ describe('useBoardMetrics', () => {
 
   it('ignores an old refresh after navigation', async () => {
     const oldRefresh = deferred<Awaited<ReturnType<BoardMetricsOperations['refresh']>>>();
+    const refresh = jest.fn<ReturnType<BoardMetricsOperations['refresh']>, Parameters<BoardMetricsOperations['refresh']>>(
+      () => oldRefresh.promise
+    );
     const operations: BoardMetricsOperations = {
       load: async (id) => ({
         success: true,
         data: { ...board, metadata: { ...board.metadata, boardId: id } }
       }),
-      refresh: () => oldRefresh.promise
+      refresh
     };
     jest.mocked(getBoardMetricsService).mockReturnValue(operations);
     const { result, rerender } = renderHook(({ id }) => useBoardMetrics(id), {
@@ -130,6 +133,7 @@ describe('useBoardMetrics', () => {
       refreshing = result.current.refresh(60);
     });
     rerender({ id: '99' });
+    expect(refresh.mock.calls[0]?.[2]?.aborted).toBe(true);
     await waitFor(() => expect(result.current.board?.metadata.boardId).toBe('99'));
     await act(async () => {
       oldRefresh.resolve({ success: true, data: board });

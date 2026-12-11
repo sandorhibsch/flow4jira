@@ -1,5 +1,6 @@
 import type { JiraConfig, JiraInstanceType } from './jira-types';
 import type { JiraClientBase } from './jira-client-base';
+import type { BoardIssuePageSource } from './board-issue-page-source';
 import { JiraServerClient } from './jira-server-client';
 import { JiraCloudClient } from './jira-cloud-client';
 import { getJiraConfigFromLocalStorage } from '../repositories/jira-config.local.repository';
@@ -16,7 +17,7 @@ export class JiraClientFactory {
    * @returns JiraClientBase instance (either Server or Cloud)
    * @throws Error if instanceType is unknown
    */
-  static create(config: JiraConfig): JiraClientBase {
+  static create(config: JiraConfig): JiraClientBase & BoardIssuePageSource {
     switch (config.instanceType) {
       case 'server':
         return new JiraServerClient(config);

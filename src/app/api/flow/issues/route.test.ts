@@ -1,128 +1,117 @@
-// src/app/api/flow/board/route.test.ts
+import { NextRequest } from "next/server";
+import { JiraClientFactory } from "@/lib/jira/jira-client-factory";
+import { mockJiraIssue } from "@/lib/testutils/create-mocks";
+import { GET } from "./route";
 
-import { GET } from './route';
-import { handleFlowRequest } from '@/lib/api/flow-handler';
+function request(params: Record<string, string> = {}) {
+  return new NextRequest(
+    `http://localhost/api/flow/issues?${new URLSearchParams(params)}`,
+  );
+}
 
-import { createMockRequest, mockJiraIssue } from '@/lib/testutils/create-mocks';
+describe("GET /api/flow/issues", () => {
+  const config = {
+    baseUrl: "https://jira.example.com",
+    instanceType: "server",
+    bearerToken: "test-token",
+  } as const;
 
-// Mock the dependencies
-jest.mock('@/lib/jira/client');
-jest.mock('@/lib/api/flow-handler');
+  afterEach(() => jest.restoreAllMocks());
 
-// Mock environment variables - not needed anymore since handler checks them
-const mockHandleFlowRequest = handleFlowRequest as jest.MockedFunction<typeof handleFlowRequest>;
-
-beforeEach(() => {
-  mockHandleFlowRequest.mockReset();
-});
-
-const baseUrl = 'http://localhost/api/flow/issues';
-
-describe('Issues Flow API Route', () => {
-  describe('Validation', () => {
-
-    it('should default jql to updated>=-1d if not provided', async () => {
-      mockHandleFlowRequest.mockResolvedValue({
-        success: true,
-        data: {
-          issues: [],
-        },
-        metadata: { timestamp: new Date().toISOString() },
-        status: 200
-      });
-
-      const request = createMockRequest(baseUrl, { boardId: '123' });
-
-      await GET(request);
-
-      // Verify the handler was called with a function that uses periodDays='1'
-      expect(mockHandleFlowRequest).toHaveBeenCalledWith(
-        expect.any(Function),
-        expect.anything(),
-        'JQL: updated>=-1d'
+  it("returns one Server page and advances by the actual issue count", async () => {
+    jest
+      .spyOn(JiraClientFactory, "createConfigFromEnv")
+      .mockReturnValue(config);
+    const fetchJira = jest
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        Response.json({
+          issues: [mockJiraIssue],
+          startAt: 5,
+          maxResults: 50,
+          total: 10,
+        }),
       );
+
+    const response = await GET(
+      request({ jql: "project = FLOW", startAt: "5" }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      success: true,
+      data: {
+        issues: [mockJiraIssue],
+        nextCursor: { kind: "server-offset", startAt: 6 },
+        reportedTotal: 10,
+      },
     });
-
-    it('should pass jql to handler correctly', async () => {
-      mockHandleFlowRequest.mockResolvedValue({
-        success: true,
-        data: {
-          issues: [],
-        },
-        metadata: { timestamp: new Date().toISOString() },
-        status: 200
-      });
-
-      const request = createMockRequest(baseUrl, { boardId: '456', periodDays: '60' });
-
-      await GET(request);
-
-      expect(mockHandleFlowRequest).toHaveBeenCalledWith(
-        expect.any(Function),
-        expect.anything(),
-        'JQL: updated>=-1d'
-      );
-    });
+    expect(fetchJira).toHaveBeenCalledTimes(1);
+    const url = new URL(String(fetchJira.mock.calls[0]?.[0]));
+    expect(url.pathname).toBe("/rest/api/latest/search");
+    expect(url.searchParams.get("jql")).toBe("project = FLOW");
+    expect(url.searchParams.get("startAt")).toBe("5");
   });
 
-  describe('Handler Integration', () => {
-    it('should return success response from handler', async () => {
-      const mockData = { issues: [mockJiraIssue] };
-
-      mockHandleFlowRequest.mockResolvedValue({
-        success: true,
-        data: mockData,
-        metadata: { timestamp: '2024-01-01T00:00:00.000Z', query: 'Board 123, last 30 days' },
-        status: 200
-      });
-
-      const request = createMockRequest(baseUrl, { boardId: '123', periodDays: '30' });
-
-      const response = await GET(request);
-      const data = await response.json();
-
-      expect(response.status).toBe(200);
-      expect(data.success).toBe(true);
-      expect(data.data).toEqual(mockData);
-      expect(data.metadata).toBeDefined();
+  it("passes Cloud tokens through unchanged without an offset", async () => {
+    jest.spyOn(JiraClientFactory, "createConfigFromEnv").mockReturnValue({
+      instanceType: "cloud",
+      baseUrl: config.baseUrl,
+      basicAuth: { email: "jira@example.com", apiToken: "test-token" },
     });
+    const fetchJira = jest
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({
+          issues: [mockJiraIssue],
+          isLast: false,
+          nextPageToken: "next+/=",
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ issues: [], isLast: true }));
 
-    it('should return error response from handler', async () => {
-      mockHandleFlowRequest.mockResolvedValue({
-        success: false,
-        error: 'Board not found',
-        status: 404
-      });
-
-      const request = createMockRequest(baseUrl, { boardId: '999', periodDays: '30' });
-
-      const response = await GET(request);
-      const data = await response.json();
-
-      expect(response.status).toBe(404);
-      expect(data.success).toBe(false);
-      expect(data.error).toBe('Board not found');
+    const first = await GET(request());
+    expect(await first.json()).toMatchObject({
+      success: true,
+      data: { nextCursor: { kind: "cloud-token", nextPageToken: "next+/=" } },
     });
-
-    it('should pass error details from handler', async () => {
-      // Note: The handler deals with JiraApiError serialization internally,
-      // so we just test that the route passes through the handler's response
-      mockHandleFlowRequest.mockResolvedValue({
-        success: false,
-        error: 'Jira API Error: Unauthorized',
-        details: { status: 401, response: 'Invalid token' },
-        status: 401
-      });
-
-      const request = createMockRequest(baseUrl, { boardId: '123', periodDays: '30' });
-
-      const response = await GET(request);
-      const data = await response.json();
-
-      expect(response.status).toBe(401);
-      expect(data.success).toBe(false);
-      expect(data.error).toContain('Unauthorized');
-      expect(data.details).toBeDefined();
+    expect(fetchJira).toHaveBeenCalledTimes(1);
+    const second = await GET(request({ nextPageToken: "next+/=" }));
+    expect(await second.json()).toMatchObject({
+      success: true,
+      data: { issues: [] },
     });
+    expect(fetchJira).toHaveBeenCalledTimes(2);
+    const urls = fetchJira.mock.calls.map(([url]) => new URL(String(url)));
+    expect(urls.map((url) => url.pathname)).toEqual([
+      "/rest/api/3/search/jql",
+      "/rest/api/3/search/jql",
+    ]);
+    expect(urls.map((url) => url.searchParams.get("startAt"))).toEqual([
+      null,
+      null,
+    ]);
+    expect(urls.map((url) => url.searchParams.get("nextPageToken"))).toEqual([
+      null,
+      "next+/=",
+    ]);
+    expect(urls[0]?.searchParams.get("jql")).toBe("updated>=-1d");
   });
+
+  it.each<Record<string, string>>([
+    { startAt: "-1" },
+    { startAt: "2", nextPageToken: "token" },
+    { nextPageToken: "token" },
+  ])(
+    "rejects an invalid Server cursor %j without calling Jira",
+    async (params) => {
+      jest
+        .spyOn(JiraClientFactory, "createConfigFromEnv")
+        .mockReturnValue(config);
+      const fetchJira = jest
+        .spyOn(globalThis, "fetch")
+        .mockRejectedValue(new Error("Unexpected request"));
+      expect((await GET(request(params))).status).toBe(400);
+      expect(fetchJira).not.toHaveBeenCalled();
+    },
+  );
 });

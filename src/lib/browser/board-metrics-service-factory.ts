@@ -1,5 +1,4 @@
-import { JiraBoardIssueProvider } from '@/lib/api/jira-board-issue-provider';
-import { processJiraIssue } from '@/lib/flow/processor';
+import { createProcessedBoardIssueLoader } from '@/lib/api/processed-board-page-provider';
 import {
   getBoardConfigClient,
   isServerPersistenceMode
@@ -7,12 +6,11 @@ import {
 import { getJiraConfigFromLocalStorage } from '@/lib/repositories/jira-config.local.repository';
 import { BoardMetricsService } from '@/lib/services/board-metrics-service';
 import type { BoardMetricsOperations } from '@/lib/services/board-metrics.contracts';
+import { ServerBoardMetricsService } from './server-board-metrics-service';
 
 export function getBoardMetricsService(): BoardMetricsOperations {
-  const credentials = isServerPersistenceMode() ? () => undefined : getJiraConfigFromLocalStorage;
-  return new BoardMetricsService(
-    getBoardConfigClient(),
-    new JiraBoardIssueProvider(undefined, credentials),
-    processJiraIssue
-  );
+  const repository = getBoardConfigClient();
+  return isServerPersistenceMode()
+    ? new ServerBoardMetricsService(repository)
+    : new BoardMetricsService(repository, createProcessedBoardIssueLoader(getJiraConfigFromLocalStorage));
 }

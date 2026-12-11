@@ -1,11 +1,11 @@
 // src/app/api/jira/board/route.test.ts
 
 import { GET, POST } from './route';
-import { JiraClient } from '@/lib/jira/client';
+import { JiraServerClient } from '@/lib/jira/jira-server-client';
 
 import { createMockRequest } from '@/lib/testutils/create-mocks';
 
-// Mock the JiraClient class
+// Mock the JiraServerClient class
 jest.mock('@/lib/jira/jira-server-client');
 
 // Mock environment variables
@@ -20,8 +20,8 @@ beforeEach(() => {
     JIRA_PERSONAL_ACCESS_TOKEN: 'test-token-123'
   };
   const mockGetBoardConfiguration = jest.fn().mockResolvedValue(MOCK_BOARD_CONFIG);
-  (JiraClient as jest.MockedClass<typeof JiraClient>).mockReset();
-  (JiraClient as jest.MockedClass<typeof JiraClient>).mockImplementation(() => ({
+  (JiraServerClient as jest.MockedClass<typeof JiraServerClient>).mockReset();
+  (JiraServerClient as jest.MockedClass<typeof JiraServerClient>).mockImplementation(() => ({
     getBoardConfiguration: mockGetBoardConfiguration,
   }) as any);
 
@@ -109,7 +109,7 @@ describe('Board Info API Route', () => {
     it('should fetch board config and return column info without status names', async () => {
       const mockGetBoardConfiguration = jest.fn().mockResolvedValue(MOCK_BOARD_CONFIG);
 
-      (JiraClient as jest.MockedClass<typeof JiraClient>).mockImplementation(() => {
+      (JiraServerClient as jest.MockedClass<typeof JiraServerClient>).mockImplementation(() => {
         return {
           getBoardConfiguration: mockGetBoardConfiguration,
         } as any;
@@ -150,7 +150,7 @@ describe('Board Info API Route', () => {
         columnConfig: null,
       });
 
-      (JiraClient as jest.MockedClass<typeof JiraClient>).mockImplementation(() => {
+      (JiraServerClient as jest.MockedClass<typeof JiraServerClient>).mockImplementation(() => {
         return {
           getBoardConfiguration: mockGetBoardConfiguration,
         } as any;
@@ -176,7 +176,7 @@ describe('Board Info API Route', () => {
 
       const mockGetBoardConfiguration = jest.fn().mockRejectedValue(jiraError);
 
-      (JiraClient as jest.MockedClass<typeof JiraClient>).mockImplementation(() => {
+      (JiraServerClient as jest.MockedClass<typeof JiraServerClient>).mockImplementation(() => {
         return {
           getBoardConfiguration: mockGetBoardConfiguration,
         } as any;
@@ -195,7 +195,7 @@ describe('Board Info API Route', () => {
     it('should handle generic errors', async () => {
       const mockGetBoardConfiguration = jest.fn().mockRejectedValue(new Error('Network timeout'));
 
-      (JiraClient as jest.MockedClass<typeof JiraClient>).mockImplementation(() => {
+      (JiraServerClient as jest.MockedClass<typeof JiraServerClient>).mockImplementation(() => {
         return {
           getBoardConfiguration: mockGetBoardConfiguration,
         } as any;
@@ -234,7 +234,7 @@ describe('Board Info API Route', () => {
 
       const mockGetBoardConfiguration = jest.fn().mockResolvedValue(configWithVaryingCounts);
 
-      (JiraClient as jest.MockedClass<typeof JiraClient>).mockImplementation(() => {
+      (JiraServerClient as jest.MockedClass<typeof JiraServerClient>).mockImplementation(() => {
         return {
           getBoardConfiguration: mockGetBoardConfiguration,
         } as any;
@@ -300,7 +300,7 @@ describe('Board Info API Route', () => {
 
     it('should fetch board config and return column info without status names', async () => {
       const mockGetBoardConfiguration = jest.fn().mockResolvedValue(MOCK_BOARD_CONFIG);
-      (JiraClient as jest.MockedClass<typeof JiraClient>).mockImplementation(() => {
+      (JiraServerClient as jest.MockedClass<typeof JiraServerClient>).mockImplementation(() => {
         return {
           getBoardConfiguration: mockGetBoardConfiguration,
         } as any;
@@ -331,7 +331,7 @@ describe('Board Info API Route', () => {
         type: 'scrum',
         columnConfig: null,
       });
-      (JiraClient as jest.MockedClass<typeof JiraClient>).mockImplementation(() => {
+      (JiraServerClient as jest.MockedClass<typeof JiraServerClient>).mockImplementation(() => {
         return {
           getBoardConfiguration: mockGetBoardConfiguration,
         } as any;
@@ -352,7 +352,7 @@ describe('Board Info API Route', () => {
         response: { errorMessages: ['Board does not exist'] },
       };
       const mockGetBoardConfiguration = jest.fn().mockRejectedValue(jiraError);
-      (JiraClient as jest.MockedClass<typeof JiraClient>).mockImplementation(() => {
+      (JiraServerClient as jest.MockedClass<typeof JiraServerClient>).mockImplementation(() => {
         return {
           getBoardConfiguration: mockGetBoardConfiguration,
         } as any;
@@ -367,7 +367,7 @@ describe('Board Info API Route', () => {
 
     it('should handle generic errors', async () => {
       const mockGetBoardConfiguration = jest.fn().mockRejectedValue(new Error('Network timeout'));
-      (JiraClient as jest.MockedClass<typeof JiraClient>).mockImplementation(() => {
+      (JiraServerClient as jest.MockedClass<typeof JiraServerClient>).mockImplementation(() => {
         return {
           getBoardConfiguration: mockGetBoardConfiguration,
         } as any;
@@ -401,7 +401,7 @@ describe('Board Info API Route', () => {
         },
       };
       const mockGetBoardConfiguration = jest.fn().mockResolvedValue(configWithVaryingCounts);
-      (JiraClient as jest.MockedClass<typeof JiraClient>).mockImplementation(() => {
+      (JiraServerClient as jest.MockedClass<typeof JiraServerClient>).mockImplementation(() => {
         return {
           getBoardConfiguration: mockGetBoardConfiguration,
         } as any;

@@ -46,6 +46,9 @@ export class BoardConfigClientServer implements IBoardConfigRepository {
     try {
       const json = await this.callApi(`/api/board-config?boardId=${encodeURIComponent(boardId)}`);
       if (json && json.success) {
+        if (typeof json.data?.metadata?.updatedAt === 'string') {
+          json.data.metadata.updatedAt = new Date(json.data.metadata.updatedAt);
+        }
         if (json.data && json.data.processedIssues) {
           json.data.processedIssues = deserializeProcessedIssues(json.data.processedIssues);
         }

@@ -1,12 +1,26 @@
 import { JiraClientBase } from './jira-client-base';
-import type { JiraConfig, JiraSearchResponse, JiraIssue, JiraStatusResponse, JiraBoardConfigResponse } from './jira-types';
+import type { JiraConfig, JiraIssue, JiraStatusResponse, JiraBoardConfigResponse } from './jira-types';
 import { logger } from '../logger';
+import type {
+  BoardIssuePageSource,
+  BoardIssueQuery,
+  JiraIssuePage,
+  JiraPageCursor
+} from './board-issue-page-source';
+import { buildBoardJql, BOARD_QUERY_POLICY } from './jira-board-query-policy';
+
+interface JiraServerIssuePageResponse {
+  startAt: number;
+  maxResults: number;
+  total?: number;
+  issues: JiraIssue[];
+}
 
 /**
  * Jira Server implementation
  * Uses Bearer token authentication and /rest/api/latest endpoints
  */
-export class JiraServerClient extends JiraClientBase {
+export class JiraServerClient extends JiraClientBase implements BoardIssuePageSource {
   constructor(config: JiraConfig) {
     super(config);
 
@@ -41,31 +55,62 @@ export class JiraServerClient extends JiraClientBase {
     return `${this.config.baseUrl}/rest/api/latest/status/${statusId}`;
   }
 
-  async searchIssues(jql: string, maxResults: number = 50, fields: string, expand: string): Promise<JiraSearchResponse> {
-    const params = {
-      jql,
-      maxResults: maxResults.toString(),
-      fields,
-      expand
-    };
-
-    const url = new URL(this.buildSearchUrl());
-    return this.getAllPagesForQuery(url, params, maxResults);
+  async fetchPage(
+    query: BoardIssueQuery,
+    cursor: JiraPageCursor | undefined,
+    signal: AbortSignal
+  ): Promise<JiraIssuePage> {
+    return this.fetchIssuePage(this.buildBoardUrl(query.boardId), buildBoardJql(query.periodDays), cursor, signal);
   }
 
-  async getIssuesForBoard(boardId: string, periodDays: string, maxResults: number = 50, fields: string, expand: string):
-    Promise<JiraSearchResponse> {
-    const jql = `type in standardIssueTypes() and type not in (Epic) and updated>=-${periodDays}d`;
+  async searchIssuePage(jql: string, cursor: JiraPageCursor | undefined, signal: AbortSignal): Promise<JiraIssuePage> {
+    return this.fetchIssuePage(this.buildSearchUrl(), jql, cursor, signal);
+  }
 
-    const params = {
-      jql,
-      maxResults: maxResults.toString(),
-      fields,
-      expand
+  private async fetchIssuePage(url: string, jql: string, cursor: JiraPageCursor | undefined, signal: AbortSignal): Promise<JiraIssuePage> {
+    const startAt = this.resolveServerOffset(cursor);
+    const response = await this.makeRequest<JiraServerIssuePageResponse>(
+      new URL(url),
+      {
+        jql,
+        maxResults: BOARD_QUERY_POLICY.pageSize.toString(),
+        fields: BOARD_QUERY_POLICY.fields.join(','),
+        expand: BOARD_QUERY_POLICY.expand.join(','),
+        startAt: startAt.toString()
+      },
+      signal
+    );
+
+    if (response.startAt !== startAt) {
+      throw new Error(
+        `Jira Server returned startAt ${response.startAt} for requested offset ${startAt}`
+      );
+    }
+
+    const nextStartAt = startAt + response.issues.length;
+    const hasMore = this.hasMoreServerIssues(response, nextStartAt);
+
+    return {
+      issues: response.issues,
+      ...(hasMore
+        ? { nextCursor: { kind: 'server-offset' as const, startAt: nextStartAt } }
+        : {}),
+      ...(response.total === undefined ? {} : { reportedTotal: response.total })
     };
+  }
 
-    const url = new URL(this.buildBoardUrl(boardId));
-    return this.getAllPagesForQuery(url, params, maxResults);
+  private resolveServerOffset(cursor: JiraPageCursor | undefined): number {
+    if (!cursor) return 0;
+    if (cursor.kind !== 'server-offset') {
+      throw new Error('Jira Server requires a server-offset cursor');
+    }
+    return cursor.startAt;
+  }
+
+  private hasMoreServerIssues(response: JiraServerIssuePageResponse, nextStartAt: number): boolean {
+    if (response.issues.length === 0) return false;
+    if (response.total !== undefined) return nextStartAt < response.total;
+    return response.issues.length >= response.maxResults;
   }
 
   async getIssueWithChangelog(issueKey: string): Promise<JiraIssue> {

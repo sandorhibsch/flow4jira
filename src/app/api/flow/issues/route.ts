@@ -1,33 +1,69 @@
-// src/app/api/flow/issues/route.ts
-
-import type { NextRequest } from 'next/server';
-import { NextResponse } from 'next/server';
-import { handleFlowRequest } from '@/lib/api/flow-handler';
-import { jiraClientProvider } from '@/lib/jira/jira-client-provider';
+import { NextResponse, type NextRequest } from "next/server";
+import type { JiraPageCursor } from "@/lib/jira/board-issue-page-source";
+import { JiraApiError } from "@/lib/jira/jira-client-base";
+import { JiraClientFactory } from "@/lib/jira/jira-client-factory";
+import type { JiraInstanceType } from "@/lib/jira/jira-types";
 
 export async function GET(request: NextRequest) {
-  // Extract query parameters
-  const searchParams = request.nextUrl.searchParams;
-  const jql = searchParams.get('jql') || "updated>=-1d";
+  const params = request.nextUrl.searchParams;
+  const jql = params.get("jql") || "updated>=-1d";
+  try {
+    const config = JiraClientFactory.createConfigFromEnv();
+    const cursor = readCursor(params, config.instanceType);
+    if (cursor === null) {
+      return NextResponse.json(
+        { success: false, error: "Invalid Jira search cursor" },
+        { status: 400 },
+      );
+    }
 
-  const result = await handleFlowRequest(
-    async (client) => {
-      const fields = 'summary,issuetype,status,created,resolutiondate';
-      const expand = 'changelog';
-      return client.searchIssues(jql, 100, fields, expand);
-    },
-    jiraClientProvider,
-    `JQL: ${jql}`
-  );
+    const client = JiraClientFactory.create(config);
+    const data = await client.searchIssuePage(jql, cursor, request.signal);
+    return NextResponse.json({
+      success: true,
+      data,
+      metadata: { timestamp: new Date().toISOString(), query: `JQL: ${jql}` },
+    });
+  } catch (error) {
+    if (error instanceof JiraApiError) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Jira API Error: ${error.message}`,
+          details: { status: error.status },
+        },
+        { status: error.status },
+      );
+    }
+    return NextResponse.json(
+      { success: false, error: "Failed to fetch Jira issue page" },
+      { status: 500 },
+    );
+  }
+}
 
-  return NextResponse.json(
-    {
-      success: result.success,
-      ...(result.data && { data: result.data }),
-      ...(result.metadata && { metadata: result.metadata }),
-      ...(result.error && { error: result.error }),
-      ...(result.details && { details: result.details })
-    },
-    { status: result.status }
-  );
+function readCursor(
+  params: URLSearchParams,
+  instanceType: JiraInstanceType,
+): JiraPageCursor | undefined | null {
+  const offsets = params.getAll("startAt");
+  const tokens = params.getAll("nextPageToken");
+  if (offsets.length + tokens.length === 0) return undefined;
+  if (offsets.length + tokens.length !== 1) return null;
+
+  const [offset] = offsets;
+  if (
+    instanceType === "server" &&
+    offset !== undefined &&
+    /^\d+$/.test(offset)
+  ) {
+    const startAt = Number(offset);
+    if (Number.isSafeInteger(startAt))
+      return { kind: "server-offset", startAt };
+  }
+  const [nextPageToken] = tokens;
+  if (instanceType === "cloud" && nextPageToken?.trim()) {
+    return { kind: "cloud-token", nextPageToken };
+  }
+  return null;
 }
