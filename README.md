@@ -72,6 +72,29 @@ pnpm db:migrate
 pnpm dev
 ```
 
+## Local board refresh load test
+
+Run the 12-case matrix against fake Jira and a dedicated local test database:
+
+```bash
+pnpm test:db:up
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5433/flow4jira_test pnpm db:migrate
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5433/flow4jira_test pnpm test:load:board
+pnpm test:db:down
+```
+
+Wait for Postgres to be ready before applying migrations. The matrix covers 100,
+1,000, and 2,000 issues in both persistence modes, with both Cloud tokens and
+Server offsets. It calls the production route handlers over loopback HTTP.
+Server cases save and reload via Postgres. Local cases use the local repository
+with in-memory Web Storage.
+
+Each case compares processed issues and summary metrics with a direct run of
+the issue processor on the same fixtures, with a fixed clock. It prints
+elapsed time, Jira request count, and uncompressed HTTP body sizes. The
+timings include the loopback harness and are useful for local comparison.
+Browser storage quotas, Nginx, and production memory are checked separately.
+
 ## Jira issue search API
 
 `GET /api/flow/issues` uses the configured server-side Jira credentials and
