@@ -35,7 +35,8 @@ const eslintConfig = [
       "prisma/**",
       ".husky/**",
       ".next/**",
-      ".vscode/**"
+      ".vscode/**",
+      ".github/modernize/.runtime/**"
     ],
   },
 ];
